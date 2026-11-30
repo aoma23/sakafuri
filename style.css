@@ -135,12 +135,25 @@ svg { display: block; }
 }
 .hero h1 { font-size: 1.9rem; font-weight: 400; letter-spacing: .02em; }
 .hero p { font-size: .8rem; -webkit-text-stroke-width: 4px; }
-.hero .kid { position: absolute; right: 22px; bottom: 6px; width: 84px; }
-.hero .heroball { position: absolute; right: 108px; bottom: 10px; width: 34px; animation: bounce 1.1s ease-in-out infinite alternate; }
+.hero .herokid { position: absolute; right: 22px; bottom: 6px; width: 84px; border: 0; padding: 0; background: none; cursor: pointer; transform-origin: 50% 100%; -webkit-tap-highlight-color: transparent; will-change: transform; }
+.hero .kid { display: block; width: 100%; }
+.hero .heroball { position: absolute; right: 108px; bottom: 10px; width: 34px; animation: bounce .62s infinite; will-change: transform; }
+.hero .heroball { border: 0; padding: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.hero .heroball svg { display: block; width: 100%; }
+/* はねていても おしやすい ように、あたりはんていを ひろげる */
+.hero .heroball::after { content: ""; position: absolute; inset: -34px -16px -10px; }
+.hero .heroball.kicked { animation: none; }
+/* その場で はねる だけなので かいてんは させない。ほうぶつせんに ちかい はねかた: のぼりは だんだん おそく、くだりは だんだん はやく */
 @keyframes bounce {
-  from { transform: translateY(0) rotate(0); }
-  to { transform: translateY(-26px) rotate(140deg); }
+  0% { transform: translateY(0) scale(1.06, .92); animation-timing-function: cubic-bezier(.25, .46, .45, .94); }
+  50% { transform: translateY(-22px) scale(.98, 1.02); animation-timing-function: cubic-bezier(.55, .09, .68, .53); }
+  100% { transform: translateY(0) scale(1.06, .92); }
 }
+.hero .heroball.fire { filter: drop-shadow(0 0 5px #ff8a3d) drop-shadow(0 0 2px #ffd43b); }
+.hero .herofx { position: absolute; pointer-events: none; }
+.hero .herofx b { display: block; width: 14px; height: 14px; border-radius: 50%; }
+.hero .herofx svg { display: block; width: 26px; }
+.hero .goalart { transform-box: fill-box; }
 
 .player { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; align-items: center; }
 .player .lvbadge {

@@ -46,11 +46,12 @@
   const XP = { session: 10, keep: 3, keepMax: 5, problem: 2, problemMax: 3, tryItem: 2 };
   const RESULT_XP = { goal: 20, close: 8, yet: 3 };
   const RANKS = [
-    'たまごルーキー', 'ルーキー', 'チャレンジャー', 'がんばりや', 'レギュラー',
-    'エース', 'キャプテン', 'スター', 'スーパースター', 'レジェンド',
+    'ルーキー', 'チャレンジャー', 'レギュラー', 'エース', 'キャプテン',
+    'スター', 'スーパースター', 'レジェンド', 'ファンタジスタ', 'キング',
   ];
   const SKILL_STEPS = [1, 3, 6, 10, 15]; // ★1〜★5 に ひつような ポイント
-  const CAPTAIN_LV = 7;
+  const CAPTAIN_LV = 5;
+  const STAR_LV = 7;
 
   /** レベルが あがると きられる ユニフォーム */
   const JERSEYS = [
@@ -58,9 +59,9 @@
     { lv: 2, c: '#ff5a5a', name: 'あか' },
     { lv: 3, c: '#3fbf6b', name: 'みどり' },
     { lv: 4, c: '#ffd43b', name: 'きいろ' },
-    { lv: 5, c: '#a56bff', name: 'むらさき' },
-    { lv: 6, c: '#ff8fc0', name: 'ピンク' },
-    { lv: 8, c: '#39404f', name: 'くろ' },
+    { lv: 6, c: '#a56bff', name: 'むらさき' },
+    { lv: 8, c: '#ff8fc0', name: 'ピンク' },
+    { lv: 9, c: '#39404f', name: 'くろ' },
     { lv: 10, c: '#f5b400', name: 'ゴールド' },
   ];
 
@@ -276,7 +277,14 @@
     return `<svg class="ic" viewBox="0 0 48 48" aria-hidden="true"><g fill="none" stroke="${INK}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${ICONS[id] || ICONS.star}</g></svg>`;
   }
 
-  function kid({ jersey = JERSEYS[0].c, pose = 'stand', hand = '#ffd9b3', captain = false } = {}) {
+  function kid({ jersey = JERSEYS[0].c, pose = 'stand', hand = '#ffd9b3', captain = false, star = false } = {}) {
+    // むねの ほし。きいろい ユニフォームでは しろに して みやすく する
+    const starFill = ['#ffd43b', '#f5b400'].includes(jersey) ? '#fff' : '#ffd43b';
+    const starPts = [...Array(10)].map((_, k) => {
+      const a = ((k * 36 - 90) * Math.PI) / 180;
+      const r = k % 2 ? 3.4 : 7.6;
+      return `${(40 + r * Math.cos(a)).toFixed(1)},${(52.5 + r * Math.sin(a)).toFixed(1)}`;
+    }).join(' ');
     const [l, r] = { stand: [-62, 62], keeper: [18, -18], cheer: [58, -58] }[pose];
     return `
       <svg class="kid" viewBox="0 0 80 92" aria-hidden="true">
@@ -287,6 +295,7 @@
           <rect x="26" y="82" width="13" height="7" rx="3" fill="${INK}"/><rect x="41" y="82" width="13" height="7" rx="3" fill="${INK}"/>
           <rect x="25" y="60" width="30" height="14" rx="4" fill="#fff"/>
           <rect x="24" y="38" width="32" height="28" rx="9" fill="${jersey}"/>
+          ${star ? `<polygon points="${starPts}" fill="${starFill}" stroke-width="2.2"/>` : ''}
           <circle cx="40" cy="23" r="17" fill="#ffd9b3"/>
           <path d="M23 21a17 17 0 0 1 34 0c-5-6-11-7-17-7s-12 1-17 7z" fill="#6b4423"/>
         </g>
@@ -302,14 +311,14 @@
       <circle cx="318" cy="34" r="20" fill="#ffd43b" stroke="${INK}" stroke-width="3"/>
       <g fill="#fff" stroke="${INK}" stroke-width="3">
         <path d="M196 44a10 10 0 0 1 19-4 12 12 0 0 1 22 4 8 8 0 0 1 0 16h-41a8 8 0 0 1 0-16z"/>
-        <path d="M30 96a7 7 0 0 1 13-3 9 9 0 0 1 16 3 6 6 0 0 1 0 12H30a6 6 0 0 1 0-12z"/>
+        <path transform="translate(98 -8)" d="M30 96a7 7 0 0 1 13-3 9 9 0 0 1 16 3 6 6 0 0 1 0 12H30a6 6 0 0 1 0-12z"/>
       </g>
       <path d="M0 132c40-26 80-26 120-6s90 14 130-6 80-10 110 6v42H0z" fill="#7ad68f" stroke="${INK}" stroke-width="3"/>
       <rect y="138" width="360" height="30" fill="#3fbf6b"/>
       <path d="M0 138h360" stroke="${INK}" stroke-width="3"/>
       <g fill="#2fa457"><rect x="40" y="140" width="50" height="28"/><rect x="140" y="140" width="50" height="28"/><rect x="240" y="140" width="50" height="28"/></g>
-      <g fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"><path d="M20 158v-42h66v42"/></g>
-      <path d="M26 122h54M26 132h54M26 142h54M26 152h54M36 116v42M48 116v42M60 116v42M72 116v42" stroke="#fff" stroke-width="1.2" opacity=".8"/>
+      <g class="goalart"><g fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"><path id="heroGoal" d="M16 158v-60h84v60"/></g>
+      <path d="M19 108h78M19 118h78M19 128h78M19 138h78M19 148h78M28 98v60M40 98v60M52 98v60M64 98v60M76 98v60M88 98v60" stroke="#fff" stroke-width="1.2" opacity=".8"/></g>
     </svg>`;
 
   // ---------- storage ----------
@@ -387,7 +396,7 @@
   function playerKit() {
     const { lv } = levelInfo(growth(data.sessions).xp);
     const j = JERSEYS.find((x) => x.c === data.jersey && x.lv <= lv) || JERSEYS[0];
-    return { jersey: j.c, captain: lv >= CAPTAIN_LV };
+    return { jersey: j.c, captain: lv >= CAPTAIN_LV, star: lv >= STAR_LV };
   }
 
   let toastTimer;
@@ -494,6 +503,7 @@
       badges: BADGES.filter((b) => after.badges.includes(b.id) && !before.badges.includes(b.id)),
       jerseys: JERSEYS.filter((j) => j.lv > from.lv && j.lv <= to.lv),
       captain: from.lv < CAPTAIN_LV && to.lv >= CAPTAIN_LV,
+      star: from.lv < STAR_LV && to.lv >= STAR_LV,
     };
     go('done');
     playGain();
@@ -558,8 +568,8 @@
       <header class="hero">
         ${HERO_ART}
         <div class="title"><h1>サカふり</h1><p>サッカー ふりかえりノート</p></div>
-        <div class="heroball">${BALL}</div>
-        ${kid({ pose: 'cheer', ...kit })}
+        <button class="heroball" data-act="kick" aria-label="ボールを ける">${BALL}</button>
+        <button class="herokid" data-act="jump" aria-label="ジャンプ">${kid({ pose: 'cheer', ...kit })}</button>
       </header>
 
       <section class="card player">
@@ -682,6 +692,7 @@
     const rewards = [
       ...gained.jerseys.map((j) => `<li><i class="swatch" style="--c: ${j.c}"></i>${j.name}の ユニフォーム</li>`),
       ...(gained.captain ? ['<li><i class="swatch" style="--c: #fff"></i>キャプテンマーク</li>'] : []),
+      ...(gained.star ? [`<li>${icon('star')}むねの ほしマーク</li>`] : []),
     ];
     return `
       <div class="step done">
@@ -694,7 +705,7 @@
           <div class="rank">レベル ${gained.to.lv} ${gained.to.rank}</div>
           <div class="bar"><i id="gainBar" style="width: ${up ? 0 : gained.from.pct}%"></i></div>
           ${up ? '<div class="levelup">レベルアップ!</div>' : `<div class="label">つぎの レベルまで あと ${gained.to.rest}</div>`}
-          ${rewards.length ? `<ul class="rewards">${rewards.join('')}</ul><div class="label">ホームで きがえられるよ</div>` : ''}
+          ${rewards.length ? `<ul class="rewards">${rewards.join('')}</ul>${gained.jerseys.length ? '<div class="label">ホームで きがえられるよ</div>' : ''}` : ''}
         </section>
 
         ${gained.badges.length ? `
@@ -902,7 +913,275 @@
 
   // ---------- events ----------
 
+  // ---------- ヘッダーの あそび(ボールと せんしゅ) ----------
+  // ボールも せんしゅも じゅうりょくつきの かんたんな ぶつりで うごかす。
+  // ざひょうは「いつもの ばしょ」を (0, 0) と した px。ひだりが マイナス、うえが マイナス。
+
+  const HERO_G = 1700; // じゅうりょく (px/s²)
+  const sim = { ball: null, kid: null };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+
+  /** ヘッダーに きえる かざり(ひのこ・きらめき)を だす */
+  function heroFx(hero, x, y, html, frames, duration) {
+    const el = document.createElement('i');
+    el.className = 'herofx';
+    el.innerHTML = html;
+    el.style.left = `${x}px`;
+    el.style.top = `${y}px`;
+    hero.append(el);
+    el.animate(frames, { duration, easing: 'ease-out' }).onfinish = () => el.remove();
+  }
+
+  const TWINKLE = '<svg viewBox="0 0 24 24"><path d="M12 1l2.6 8.4L23 12l-8.4 2.6L12 23l-2.6-8.4L1 12l8.4-2.6z" fill="#fff" stroke="#2b2d42" stroke-width="1.5" stroke-linejoin="round"/></svg>';
+
+  function shakeGoal(power = 1) {
+    const goal = document.getElementById('heroGoal');
+    goal?.closest('.goalart').animate(
+      [0, -4, 3, -2, 1, 0].map((d) => ({ transform: `translateX(${d * power}px)` })),
+      { duration: 260 + 120 * power },
+    );
+  }
+
+  /**
+   * ボールを とばす。kind: normal / bar(クロスバー) / fire(ファイヤー) / sky(そらの かなた) / pop(その場で ぽん)
+   */
+  function launchBall(ball, kind) {
+    const hero = ball.closest('.hero');
+    const goalEl = document.getElementById('heroGoal');
+    if (!hero || !goalEl || sim.ball) return;
+    const hr = hero.getBoundingClientRect();
+    const br = ball.getBoundingClientRect();
+    const r = ball.offsetWidth / 2;
+    ball.classList.add('kicked'); // いつもの はねる アニメを とめる
+    const home = ball.getBoundingClientRect();
+    const hx = home.left + r;
+    const hy = home.top + r;
+    const gr = goalEl.getBoundingClientRect();
+    const goal = { l: gr.left - hx, r: gr.right - hx, t: gr.top - hy };
+    const wallL = hr.left + r + 3 - hx;
+    const wallR = 9; // せんしゅの あし
+
+    const s = {
+      x: 0, y: Math.min(0, br.top + r - hy), vx: 0, vy: 0,
+      a: 0, w: 0, sq: 0, sqAxis: 'y', t: 0, netted: false, gone: false, fire: kind === 'fire',
+    };
+    const aim = (tx, ty, T) => {
+      s.vx = (tx - s.x) / T;
+      s.vy = (ty - s.y) / T - (HERO_G * T) / 2;
+    };
+    const mouthX = goal.l + (goal.r - goal.l) * rnd(0.45, 0.75);
+    if (kind === 'pop') { s.vy = -rnd(330, 420); s.vx = rnd(-30, 30); }
+    else if (kind === 'sky') { s.vx = -rnd(40, 90); s.vy = -rnd(1450, 1650); }
+    else if (kind === 'bar') aim(goal.l + (goal.r - goal.l) * rnd(0.35, 0.8), goal.t - r * 0.35, rnd(0.5, 0.6));
+    else if (kind === 'fire') aim(mouthX, goal.t * rnd(0.3, 0.45), 0.27);
+    else aim(mouthX, goal.t * rnd(0.12, 0.55), rnd(0.46, 0.66));
+    s.w = s.vx / r * rnd(0.6, 1.1);
+    if (s.fire) ball.classList.add('fire');
+
+    const bump = (speed, axis) => { s.sq = Math.min(0.32, speed / 2600); s.sqAxis = axis; };
+    let last = performance.now();
+    let fxClock = 0;
+
+    function finish() {
+      sim.ball = null;
+      ball.classList.remove('kicked', 'fire');
+      ball.style.transform = '';
+    }
+
+    function step(now) {
+      if (!ball.isConnected) { sim.ball = null; return; }
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      s.t += dt;
+      // こまかく わけて けいさん(すりぬけ ぼうし。コマおちしても おなじ はやさ)
+      const steps = Math.max(1, Math.ceil(dt / 0.006));
+      const h = dt / steps;
+      for (let n = 0; n < steps; n++) {
+        s.vy += HERO_G * h;
+        const onGround = s.y >= -0.5 && Math.abs(s.vy) < 60;
+        if (onGround) {
+          // グラウンドは すこしだけ いつもの ばしょへ かたむいている
+          const near = Math.abs(s.x) < 45;
+          s.vx += Math.max(-230, Math.min(230, -s.x * (near ? 16 : 3.2))) * h;
+          s.vx *= Math.exp(-(near ? 6.5 : 0.9) * h);
+          s.w += (s.vx / r - s.w) * Math.min(1, 14 * h);
+        } else {
+          s.vx *= Math.exp(-0.12 * h);
+        }
+        // ゴールの なか: ネットが いきおいを すいとる
+        const inMouth = s.x > goal.l && s.x < goal.r - r * 0.3 && s.y > goal.t + r * 0.7;
+        if (inMouth && s.vx < -40 && !onGround) {
+          if (!s.netted) {
+            s.netted = true;
+            navigator.vibrate?.(s.fire ? 60 : 25);
+            shakeGoal(s.fire ? 2 : 1);
+          }
+          const drag = Math.exp(-(s.fire ? 9 : 6) * h);
+          s.vx *= drag; s.vy *= Math.exp(-2.5 * h); s.w *= drag;
+        }
+        s.x += s.vx * h;
+        s.y += s.vy * h;
+        s.a += s.w * h;
+        // じめん
+        if (s.y > 0) {
+          s.y = 0;
+          if (s.vy > 70) {
+            bump(s.vy, 'y');
+            s.vy *= -0.58;
+            s.vx += (s.w * r - s.vx) * 0.25; // かいてんが よこの うごきに すこし うつる
+            s.w += (s.vx / r - s.w) * 0.5;
+          } else s.vy = 0;
+        }
+        // ゴールの おく(ネット)と がめんの ひだりはし
+        const back = Math.max(wallL, goal.l + r * 0.55);
+        if (s.x < back && s.y > goal.t) { s.x = back; if (s.vx < 0) { bump(-s.vx, 'x'); s.vx *= -0.34; } }
+        if (s.x < wallL) { s.x = wallL; if (s.vx < 0) { bump(-s.vx, 'x'); s.vx *= -0.5; } }
+        // せんしゅの あし
+        if (s.x > wallR && s.y > -70) {
+          s.x = wallR;
+          if (s.vx > 0) {
+            if (s.vx > 130) jumpKid(document.querySelector('.herokid'), 'hop');
+            bump(s.vx, 'x'); s.vx *= -0.36;
+          }
+        }
+        // クロスバー(よこぼう)
+        const cx = Math.max(goal.l, Math.min(goal.r, s.x));
+        const dx = s.x - cx;
+        const dy = s.y - goal.t;
+        const d = Math.hypot(dx, dy);
+        const R = r + 2.5;
+        // ゴールは しょうめんから みた え。ふつうの シュートは バーの てまえを とおって ネットへ
+        const barSolid = kind === 'bar' || kind === 'sky' || kind === 'pop';
+        if (barSolid && d < R && d > 0.01) {
+          const nx = dx / d; const ny = dy / d;
+          const vn = s.vx * nx + s.vy * ny;
+          s.x = cx + nx * R; s.y = goal.t + ny * R;
+          if (vn < 0) {
+            if (vn < -120) { navigator.vibrate?.(15); shakeGoal(0.6); }
+            s.vx -= 1.62 * vn * nx; s.vy -= 1.62 * vn * ny;
+            s.w *= -0.4;
+          }
+          if (ny < -0.7) s.vx += 300 * h; // バーの うえには とまらず、ころがり おちる
+        }
+      }
+      s.sq *= Math.exp(-13 * dt);
+
+      // えんしゅつ
+      fxClock += dt;
+      if (s.fire && fxClock > 0.028 && Math.hypot(s.vx, s.vy) > 160) {
+        fxClock = 0;
+        heroFx(hero, hx - hr.left + s.x + rnd(-5, 5), hy - hr.top + s.y + rnd(-5, 5),
+          `<b style="background:${Math.random() < 0.5 ? '#ff8a3d' : '#ffd43b'}"></b>`,
+          [{ transform: 'translate(-50%,-50%) scale(1)', opacity: 0.95 }, { transform: 'translate(-50%,-90%) scale(.2)', opacity: 0 }], 380);
+      } else if (s.fire && s.t > 1.2) { s.fire = false; ball.classList.remove('fire'); }
+      const above = hy + s.y + r < hr.top;
+      if (above && !s.gone && kind === 'sky') {
+        s.gone = true;
+        heroFx(hero, hx - hr.left + s.x, 18, TWINKLE,
+          [{ transform: 'translate(-50%,-50%) scale(0) rotate(0)' }, { transform: 'translate(-50%,-50%) scale(1.25) rotate(90deg)', offset: 0.4 }, { transform: 'translate(-50%,-50%) scale(0) rotate(180deg)' }], 700);
+      }
+
+      const sx = s.sqAxis === 'y' ? 1 + s.sq * 0.6 : 1 - s.sq;
+      const sy = s.sqAxis === 'y' ? 1 - s.sq : 1 + s.sq * 0.6;
+      const oy = s.sqAxis === 'y' ? r * s.sq : 0;
+      ball.style.transform = `translate(${s.x.toFixed(1)}px, ${(s.y + oy).toFixed(1)}px) scale(${sx.toFixed(3)}, ${sy.toFixed(3)}) rotate(${s.a.toFixed(3)}rad)`;
+
+      const resting = s.y >= -0.5 && Math.abs(s.vy) < 1 && Math.abs(s.x) < 2.5 && Math.abs(s.vx) < 16;
+      if (resting || s.t > 14) return finish();
+      sim.ball = requestAnimationFrame(step);
+    }
+    sim.ball = requestAnimationFrame(step);
+  }
+
+  /** ボールを タップ: たいていは シュート。たまに レアな キック */
+  function kickHeroBall(ball) {
+    if (sim.ball || reducedMotion()) return;
+    const p = Math.random();
+    launchBall(ball, p < 0.07 ? 'sky' : p < 0.16 ? 'fire' : p < 0.27 ? 'bar' : 'normal');
+  }
+
+  /**
+   * せんしゅを ジャンプさせる。kind: jump / flip(ちゅうがえり) / spin(くるくる) / super(だいジャンプ) / hop(ボールが あたった)
+   * とんでいる あいだに もういちど タップで 2だんジャンプ(ちゅうがえり つき)。
+   */
+  function jumpKid(el, kind) {
+    if (!el || reducedMotion()) return;
+    if (sim.kid) { if (kind !== 'hop') sim.kid.again?.(); return; }
+    const POWER = { jump: 430, flip: 560, spin: 500, super: 1250, hop: 230 };
+    const s = { y: 0, vy: 0, t: 0, rot: 0, turn: 0, sq: 0, phase: kind === 'hop' ? 'air' : 'squat', air: 0, kind, doubled: false };
+    if (kind === 'hop') s.vy = -POWER.hop;
+    let last = performance.now();
+    const state = { raf: 0, again: null };
+    sim.kid = state;
+    state.again = () => {
+      if (s.phase !== 'air' || s.doubled || s.kind === 'super') return;
+      s.doubled = true;
+      s.vy = -440;
+      s.kind = 'flip';
+      s.spinFrom = s.rot; s.spinT = 0; s.spinDur = (2 * 440) / HERO_G + 0.12;
+    };
+    const airTime = (v) => (2 * v) / HERO_G;
+
+    function step(now) {
+      if (!el.isConnected) { sim.kid = null; return; }
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      s.t += dt;
+      if (s.phase === 'squat') {
+        // ふみきる まえに ちょっと しゃがむ
+        s.sq = Math.min(1, s.t / 0.1) * (s.kind === 'super' ? 0.24 : 0.14);
+        if (s.t >= (s.kind === 'super' ? 0.22 : 0.1)) {
+          s.phase = 'air'; s.vy = -POWER[s.kind]; s.sq = -0.08;
+          if (s.kind === 'flip') { s.spinFrom = 0; s.spinT = 0; s.spinDur = airTime(POWER.flip); }
+        }
+      } else if (s.phase === 'air') {
+        s.vy += HERO_G * dt;
+        s.y += s.vy * dt;
+        s.air += dt;
+        s.sq += (-Math.min(0.1, Math.abs(s.vy) / 6000) - s.sq) * Math.min(1, 12 * dt); // とんでいる あいだは すこし のびる
+        if (s.kind === 'flip' && s.spinDur) {
+          s.spinT = Math.min(1, s.spinT + dt / s.spinDur);
+          s.rot = s.spinFrom - 360 * (s.spinT * s.spinT * (3 - 2 * s.spinT));
+        }
+        if (s.kind === 'spin') s.turn = Math.min(1, s.air / airTime(POWER.spin)) * 720;
+        if (s.y >= 0) {
+          const hit = s.vy;
+          s.y = 0; s.vy = 0; s.rot = 0; s.turn = 0;
+          s.phase = 'land'; s.t = 0; el.style.transformOrigin = '50% 100%'; s.sq = Math.min(0.3, hit / 2600);
+          if (hit > 900) {
+            // だいジャンプの ちゃくち: じめんが ゆれて ボールが はねる
+            navigator.vibrate?.(40);
+            el.closest('.hero')?.animate([0, 4, -3, 2, 0].map((d) => ({ transform: `translateY(${d}px)` })), { duration: 280 });
+            const ball = document.querySelector('.heroball');
+            if (ball) launchBall(ball, 'pop');
+          }
+        }
+      } else {
+        // ちゃくち: つぶれて ばねの ように もどる
+        s.sq = s.sq * Math.exp(-9 * dt);
+        const wob = s.sq * Math.cos(s.t * 26);
+        if (s.t > 0.4) { el.style.transform = ''; sim.kid = null; return; }
+        el.style.transform = `scale(${(1 + wob * 0.5).toFixed(3)}, ${(1 - wob).toFixed(3)})`;
+        state.raf = requestAnimationFrame(step);
+        return;
+      }
+      el.style.transform = `translateY(${s.y.toFixed(1)}px) rotate(${s.rot.toFixed(1)}deg) scale(${((1 + s.sq * 0.5) * Math.cos((s.turn * Math.PI) / 180)).toFixed(3)}, ${(1 - s.sq).toFixed(3)})`;
+      el.style.transformOrigin = s.phase === 'air' && s.kind === 'flip' ? '50% 50%' : '50% 100%';
+      state.raf = requestAnimationFrame(step);
+    }
+    state.raf = requestAnimationFrame(step);
+  }
+
+  /** せんしゅを タップ: たいていは ジャンプ。たまに レアな うごき */
+  function tapHeroKid(el) {
+    if (sim.kid) return jumpKid(el);
+    const p = Math.random();
+    jumpKid(el, p < 0.06 ? 'super' : p < 0.16 ? 'spin' : p < 0.27 ? 'flip' : 'jump');
+  }
+
   const actions = {
+    kick: kickHeroBall,
+    jump: tapHeroKid,
     start,
     home: () => go('home'),
     back,
