@@ -183,26 +183,90 @@
       + `<path d="${five.map((k) => `M${p(k, r * 0.4)}L${p(k, r)}`).join('')}" stroke-width="1.6"/>`
       + `<path d="M${five.map((k) => p(k, r * 0.42)).join('L')}z" fill="${INK}" stroke-width="1"/>`;
   };
+  // ちいさな せんしゅを かく ための ぶひん
+  const SKIN = '#ffd9b3';
+  const HAIR = '#6b4423';
+  const BLUE = '#4d8dff';
+  const RED = '#ff6b5a';
+  const ORANGE = '#f2671d';
+  const f1 = (v) => +v.toFixed(1);
+  /** ふちどりつきの ふとい せん(うで・あし・からだ) */
+  const limb = (d, c, w) => `<path d="${d}" stroke-width="${f1(w + 3.4)}"/><path d="${d}" stroke="${c}" stroke-width="${w}"/>`;
+  const arm = (d) => limb(d, SKIN, 3.4);
+  const leg = (d) => limb(d, SKIN, 3.8);
+  const torso = (d, c = BLUE) => limb(d, c, 9);
+  const shoe = (d) => `<path d="${d}" stroke-width="5.6"/>`;
+  const hair = (x, y, r) => {
+    const k = r / 8;
+    return `<path d="M${f1(x - r)} ${f1(y - k)}a${r} ${r} 0 0 1 ${2 * r} 0c${f1(-2.5 * k)} ${f1(-1.6 * k)} ${f1(-5 * k)} ${f1(-2.2 * k)} ${f1(-8 * k)} ${f1(-2.2 * k)}s${f1(-5.5 * k)} ${f1(0.6 * k)} ${f1(-8 * k)} ${f1(2.2 * k)}z" fill="${HAIR}" stroke-width="${f1(Math.max(1.8, 1.8 * k))}"/>`;
+  };
+  const dots = (pts, r) => `<g fill="${INK}" stroke="none">${pts.map(([x, y]) => `<circle cx="${f1(x)}" cy="${f1(y)}" r="${r}"/>`).join('')}</g>`;
+  /** かお。dx で めせんを よこに ずらす */
+  const head = (x, y, r = 8, dx = 0) => {
+    const k = r / 8;
+    return `<circle cx="${x}" cy="${y}" r="${r}" fill="${SKIN}"/>${hair(x, y, r)}${dots([[x - 3 * k + dx, y + 2.4 * k], [x + 3 * k + dx, y + 2.4 * k]], f1(1.35 * k))}`;
+  };
+  const cheeks = (pts, r = 2.6) => `<g fill="#ff9d9d" stroke="none" opacity=".85">${pts.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g>`;
   const ICONS = {
-    shoot: `<path d="M5 41V11h38v30" fill="#dff3ff"/><path d="M15 12v29M25 12v29M35 12v29M6 21h36M6 31h36" stroke-width="1.2" opacity=".4"/>${MINI_BALL(28, 29, 8)}`,
-    pass: `${MINI_BALL(12, 34, 8)}<path d="M23 25q8-11 18-10" stroke="#f2671d" stroke-width="4" stroke-dasharray=".1 7"/><path d="M36 8l7 7-9 4" stroke="#f2671d"/>`,
-    dribble: `<path d="M9 7q16 7 0 14t0 13" stroke="#3b7cf0" stroke-width="4" stroke-dasharray=".1 7"/><path d="M27 21l5-11 5 11z" fill="#ff8a3d"/><path d="M31 41l5-11 5 11z" fill="#ff8a3d"/>${MINI_BALL(13, 40, 6)}`,
-    trap: `<path d="M8 13h12v14l15 4q6 1.5 6 7v3H8z" fill="#ff8a3d"/><path d="M8 35h33" stroke-width="2"/>${MINI_BALL(33, 14, 8)}`,
-    defend: `<path d="M24 5l16 5v12c0 10-6 17-16 22C14 39 8 32 8 22V10z" fill="#4d8dff"/><path d="M17 23l5 5 9-10" stroke="#fff" stroke-width="4"/>`,
+    shoot: arm('M14 24L6 27') + leg('M16 31L13 41') + shoe('M10.5 42.5h3.5')
+      + torso('M14 23L16 30') + leg('M16 31L25 37') + shoe('M26 37.5l2.5-.5')
+      + arm('M14 24L19 28') + head(13, 13, 8, 1)
+      + `<g transform="translate(-2.5 1)"><path d="M31 8L24.5 13.5l4.5 3.5-8 8 7-1-5 8 8-3.5v5.5l13-11A10 10 0 1 0 31 8z" fill="#ff7a2f"/>`
+      + `<path d="M33 13l-4 5 3.5.5-5 6.5 6.5-2-1.5 5 9-7z" fill="#ffd43b" stroke="none"/>`
+      + MINI_BALL(38, 15, 6.5) + '</g>',
+    pass: `<path d="M27 17h13M35.5 11.5l5.5 5.5-5.5 5.5" stroke="${ORANGE}" stroke-width="3.5"/>`
+      + arm('M14 24L7 28') + leg('M15 31L12 41') + shoe('M9.5 42.5h3.5')
+      + torso('M14 23L15 30') + leg('M15 31L23 38') + shoe('M23 39.5h3')
+      + arm('M14 24L21 27') + head(13, 13, 8, 1)
+      + MINI_BALL(35, 39, 5.5) + `<path d="M42.5 36.5h3.5M43 41.5h3" stroke="${ORANGE}"/>`,
+    dribble: `<path d="M2 21q8 1 6 8" stroke="${ORANGE}" stroke-width="3.5" stroke-dasharray=".1 5"/>`
+      + `<path d="M8 31l5 12H3z" fill="#ff8a3d"/>`
+      + arm('M25 23L18 27') + leg('M23 30L17 35L13 33')
+      + torso('M25 22L23 29') + leg('M23 30L30 35L29 41') + shoe('M29.5 42.5h3.5')
+      + arm('M25 23L32 27') + head(26, 12, 8, 1)
+      + MINI_BALL(41, 40, 5),
+    trap: `<path d="M29 4v9" stroke="${ORANGE}" stroke-width="3.5" stroke-dasharray=".1 4.5"/>`
+      + arm('M16 24L8 21') + leg('M16 31L15 41') + shoe('M12.5 42.5h3.5')
+      + torso('M16 22L16 30') + leg('M16 31L27 33L28 40') + shoe('M28.5 41.5h3.5')
+      + arm('M16 24L23 27') + head(16, 12, 8, 1)
+      + MINI_BALL(30, 23, 5.5) + `<path d="M38 19l4-2M39 25h4.5" stroke="${ORANGE}"/>`,
+    defend: `<path d="M24 4l17 5v13c0 10-6.5 17.5-17 22.5C13.5 39.5 7 32 7 22V9z" fill="${BLUE}"/>` + MINI_BALL(24, 22.5, 10),
     power: `<g transform="rotate(-35 24 24)"><path d="M14 24h20" stroke-width="5"/><rect x="6" y="13" width="9" height="22" rx="3" fill="#ff6b9a"/><rect x="33" y="13" width="9" height="22" rx="3" fill="#ff6b9a"/><path d="M2.5 19v10M45.5 19v10"/></g>`,
-    run: `<path d="M10 33l5-15 7 3 6 7 11 3q5 1.5 5 6v4H10z" fill="#3fbf6b"/><path d="M10 37h34" stroke-width="2"/><path d="M20 24l4-2M24 28l4-2" stroke="#fff" stroke-width="2.5"/><path d="M3 21h6M2 28h4"/>`,
-    look: `<path d="M4 26q20-20 40 0q-20 20-40 0z" fill="#fff"/><circle cx="24" cy="26" r="8" fill="#4d8dff"/><circle cx="24" cy="26" r="3" fill="${INK}" stroke="none"/><path d="M24 5v5M11 9l2 4M37 9l-2 4"/>`,
-    voice: `<path d="M12 30l2 11h6l-2-11" fill="#ff8a3d"/><path d="M14 18l21-9v30l-21-9z" fill="#ffd43b"/><rect x="6" y="18" width="8" height="12" rx="2" fill="#ff8a3d"/><path d="M40 17q5 7 0 14"/>`,
-    team: `<circle cx="32" cy="15" r="7" fill="#ffd9b3"/><path d="M21 42v-7a11 11 0 0 1 22 0v7z" fill="#ff8a3d"/><circle cx="16" cy="17" r="7" fill="#ffd9b3"/><path d="M5 42v-5a11 11 0 0 1 22 0v5z" fill="#4d8dff"/>`,
+    run: `<path d="M2 13h7M1 21h6M3 29h6"/>`
+      + arm('M27 23L20 26') + leg('M24 30L17 33L12 38') + shoe('M12 38l-2.5 1.5')
+      + torso('M28 22L24 29') + leg('M24 30L33 33L31 40') + shoe('M31.5 42h4')
+      + arm('M27 23L34 27L38 23') + head(30, 12, 8, 1)
+      + `<path d="M42 30l1.5 3" stroke="#4db8ff"/>`,
+    look: `<path d="M18 8H8M12 4L7 8l5 4M30 8h10M36 4l5 4-5 4" stroke="${ORANGE}"/>`
+      + `<ellipse cx="13.5" cy="28.5" rx="10" ry="12" fill="#fff"/><ellipse cx="34.5" cy="28.5" rx="10" ry="12" fill="#fff"/>`
+      + `<g stroke="none"><circle cx="16" cy="30.5" r="6.2" fill="${INK}"/><circle cx="37" cy="30.5" r="6.2" fill="${INK}"/>`
+      + `<circle cx="18.2" cy="28" r="2.2" fill="#fff"/><circle cx="39.2" cy="28" r="2.2" fill="#fff"/>`
+      + `<circle cx="13.8" cy="33" r="1" fill="#fff"/><circle cx="34.8" cy="33" r="1" fill="#fff"/></g>`,
+    voice: `<circle cx="21" cy="27" r="15" fill="${SKIN}"/>` + hair(21, 27, 15)
+      + dots([[15, 27.5], [26, 27.5]], 2.3) + cheeks([[10.5, 32.5], [31.5, 32.5]])
+      + `<ellipse cx="21" cy="35.5" rx="4.5" ry="4" fill="${RED}" stroke-width="2.5"/>`
+      + `<path d="M40 21l5-3M41 30h5.5M40 39l5 3" stroke="${ORANGE}"/>`,
+    team: `<path d="M24 4v5.5M14.5 7l2.5 4.5M33.5 7l-2.5 4.5" stroke="${ORANGE}"/>`
+      + `<rect x="1.5" y="17" width="10" height="21" rx="2" fill="${BLUE}"/>`
+      + `<path d="M11.5 19h12q8 0 8 8.5t-8 8.5h-12z" fill="${SKIN}"/>`
+      + `<rect x="36.5" y="17" width="10" height="21" rx="2" fill="#ff8a3d"/>`
+      + `<path d="M36.5 19h-10q-9 0-9 8.5t9 8.5h10z" fill="#f4bf90"/>`
+      + `<path d="M18 24.5h6M17.5 28.5h6.5M18 32.5h6" stroke-width="2"/>`
+      + `<path d="M21.5 19.5q1-5.5 6-5 3.5.5 3 4-.5 3-4.5 3.5z" fill="${SKIN}" stroke-width="2.5"/>`,
     fire: `<path d="M25 4c2 8 12 12 12 24a13 13 0 0 1-26 0c0-6 3-9 5-13 1 4 3 5 4 5 1-5 2-10 5-16z" fill="#ff7a2f"/><path d="M24 27c3 3 5 5 5 9a5 5 0 0 1-10 0c0-4 3-6 5-9z" fill="#ffd43b"/>`,
-    fun: `<circle cx="24" cy="24" r="19" fill="#ffd43b"/><path d="M15 20q2.5-4 5 0M28 20q2.5-4 5 0"/><path d="M14 27q10 12 20 0z" fill="#fff"/>`,
+    fun: `<path d="M39 3l1.8 4.2 4.2 1.8-4.2 1.8-1.8 4.2-1.8-4.2-4.2-1.8 4.2-1.8z" fill="#ffd43b" stroke-width="2"/>`
+      + `<circle cx="19" cy="27" r="15" fill="${SKIN}"/>` + hair(19, 27, 15)
+      + `<path d="M10 29q2.5-4.5 5 0M22 29q2.5-4.5 5 0" stroke-width="2.8"/>`
+      + cheeks([[8.5, 33.5], [29, 33.5]])
+      + `<path d="M12.5 33.5q6.5 9 13 0z" fill="#fff" stroke-width="2.5"/>`
+      + MINI_BALL(39, 37, 6.5),
     pencil: `<path d="M9 39l3-11L31 9l8 8-19 19z" fill="#ffd43b"/><path d="M9 39l11-3-8-8z" fill="#ffd9b3"/><path d="M27 13l8 8"/>`,
     star: `<path d="M24 4l6 13 14 2-10 10 2 14-12-7-12 7 2-14L4 19l14-2z" fill="#ffd43b"/>`,
     bolt: `<path d="M27 3L9 27h11l-3 18 20-26H25z" fill="#ffd43b"/>`,
     sprout: `<path d="M24 43V24"/><path d="M24 27C24 17 17 12 7 12c0 10 6 15 17 15z" fill="#3fbf6b"/><path d="M24 22c0-8 6-13 17-13 0 9-6 14-17 13z" fill="#8fe0a4"/>`,
     note: `<rect x="10" y="6" width="28" height="36" rx="3" fill="#4d8dff"/><path d="M17 6v36"/><path d="M23 16h10M23 23h10" stroke="#fff"/>`,
     whistle: `<path d="M24 17h19v9H31" fill="#ffd43b"/><circle cx="19" cy="29" r="12" fill="#ffd43b"/><circle cx="19" cy="29" r="4" fill="#fff"/><path d="M12 7l3 5M22 5v5"/>`,
-    cone: `<path d="M24 5l11 31H13z" fill="#ff8a3d"/><path d="M18.500 21h11" stroke="#fff" stroke-width="4"/><path d="M6 36h36v6H6z" fill="#ff8a3d"/>`,
+    cone: `<path d="M24 5l11 31H13z" fill="#ff8a3d"/><path d="M18.5 21h11" stroke="#fff" stroke-width="4"/><path d="M6 36h36v6H6z" fill="#ff8a3d"/>`,
     hat: `<path d="M14 36V11h20v25z" fill="#5b4bd6"/><path d="M16 29h16" stroke="#ffd43b" stroke-width="5" stroke-linecap="butt"/><path d="M5 37h38" stroke-width="5"/>`,
     rainbow: `<path d="M5 38a19 19 0 0 1 38 0" stroke="#ff5a5a" stroke-width="5"/><path d="M11 38a13 13 0 0 1 26 0" stroke="#ffd43b" stroke-width="5"/><path d="M17 38a7 7 0 0 1 14 0" stroke="#4d8dff" stroke-width="5"/>`,
     trophy: `<path d="M14 11H7c0 8 4 10 8 10M34 11h7c0 8-4 10-8 10"/><path d="M14 7h20v11a10 10 0 0 1-20 0z" fill="#ffd43b"/><path d="M24 28v8"/><path d="M15 36h18v5H15z" fill="#ff8a3d"/>`,
@@ -864,7 +928,7 @@
     },
     jersey(el) {
       const j = JERSEYS.find((x) => x.c === el.dataset.c);
-      if (el.classList.contains('locked')) return toast(`レベル${j.lv}で きられるよ`);
+      if (el.classList.contains('locked')) return toast(`レベル${j.lv}で ゲット!`);
       data.jersey = j.c;
       save();
       render();
