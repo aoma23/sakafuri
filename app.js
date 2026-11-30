@@ -1,0 +1,892 @@
+(() => {
+  'use strict';
+
+  const STORE_KEY = 'sakafuri.v1';
+  const MAX_TRIES = 3;
+  const MAX_CUSTOM = 8;
+
+  /** タップでえらべるテーマ。K / P / T すべてで共通。i は アイコンの なまえ。 */
+  const THEMES = [
+    ['shoot', 'シュート'],
+    ['pass', 'パス'],
+    ['dribble', 'ドリブル'],
+    ['trap', 'トラップ'],
+    ['defend', 'まもり'],
+    ['power', 'あたり まけしない'],
+    ['run', 'たくさん はしる'],
+    ['look', 'まわりを みる'],
+    ['voice', 'こえを だす'],
+    ['team', 'なかまと きょうりょく'],
+    ['fire', 'あきらめない'],
+    ['fun', 'たのしむ'],
+  ].map(([i, t]) => ({ i, t }));
+
+  const PICK_STEPS = {
+    keep: {
+      badge: 'K', field: 'keeps', title: 'よかったこと',
+      lead: 'ナイスプレーは どれ? いくつでも OK',
+    },
+    problem: {
+      badge: 'P', field: 'problems', title: 'くやしかったこと',
+      lead: 'うまく いかなかったのは?',
+    },
+    try: {
+      badge: 'T', field: 'tries', title: 'つぎの チャレンジ',
+      lead: `つぎ がんばることを ${MAX_TRIES}こまで えらぼう`,
+    },
+  };
+
+  const KINDS = { match: ['whistle', 'しあい'], practice: ['cone', 'れんしゅう'] };
+
+  const RESULT_LABEL = { goal: 'できた!', close: 'もうすこし', yet: 'まだ' };
+
+  // ---------- せいちょう(パワー・レベル・わざ・バッジ・ユニフォーム) ----------
+  // すべて きろくから けいさんする。べつに ほぞんは しない。
+
+  const XP = { session: 10, keep: 3, keepMax: 5, problem: 2, problemMax: 3, tryItem: 2 };
+  const RESULT_XP = { goal: 20, close: 8, yet: 3 };
+  const RANKS = [
+    'たまごルーキー', 'ルーキー', 'チャレンジャー', 'がんばりや', 'レギュラー',
+    'エース', 'キャプテン', 'スター', 'スーパースター', 'レジェンド',
+  ];
+  const SKILL_STEPS = [1, 3, 6, 10, 15]; // ★1〜★5 に ひつような ポイント
+  const CAPTAIN_LV = 7;
+
+  /** レベルが あがると きられる ユニフォーム */
+  const JERSEYS = [
+    { lv: 1, c: '#4d8dff', name: 'あお' },
+    { lv: 2, c: '#ff5a5a', name: 'あか' },
+    { lv: 3, c: '#3fbf6b', name: 'みどり' },
+    { lv: 4, c: '#ffd43b', name: 'きいろ' },
+    { lv: 5, c: '#a56bff', name: 'むらさき' },
+    { lv: 6, c: '#ff8fc0', name: 'ピンク' },
+    { lv: 8, c: '#39404f', name: 'くろ' },
+    { lv: 10, c: '#f5b400', name: 'ゴールド' },
+  ];
+
+  const BADGES = [
+    { id: 'first', i: 'sprout', name: 'はじめの いっぽ', how: 'はじめて ふりかえる', test: (c) => c.count >= 1 },
+    { id: 'win1', i: 'star', name: 'やったね', how: 'チャレンジを 1こ せいこう', test: (c) => c.wins >= 1 },
+    { id: 'words', i: 'pencil', name: 'じぶんの ことば', how: 'じぶんで かいて ついか する', test: (c) => c.wrote },
+    { id: 'three', i: 'note', name: '3かいめ', how: '3かい ふりかえる', test: (c) => c.count >= 3 },
+    { id: 'both', i: 'whistle', name: 'しあいも れんしゅうも', how: 'しあいと れんしゅうを ふりかえる', test: (c) => c.kinds >= 2 },
+    { id: 'retry', i: 'fire', name: 'ねばりづよい', how: 'できなかった チャレンジを つぎに せいこう', test: (c) => c.retry },
+    { id: 'hat', i: 'hat', name: 'ハットトリック', how: '3つの チャレンジを ぜんぶ せいこう', test: (c) => c.hat },
+    { id: 'win5', i: 'bolt', name: 'チャレンジ めいじん', how: 'チャレンジを 5こ せいこう', test: (c) => c.wins >= 5 },
+    { id: 'allround', i: 'rainbow', name: 'オールラウンダー', how: '6しゅるいの よかったこと', test: (c) => c.keepKinds >= 6 },
+    { id: 'ten', i: 'trophy', name: '10かいめ', how: '10かい ふりかえる', test: (c) => c.count >= 10 },
+  ];
+
+  function sessionXp(s) {
+    return XP.session
+      + XP.keep * Math.min(s.keeps.length, XP.keepMax)
+      + XP.problem * Math.min(s.problems.length, XP.problemMax)
+      + XP.tryItem * s.tries.length
+      + s.tries.reduce((n, t) => n + (RESULT_XP[t.result] || 0), 0);
+  }
+
+  function growth(sessions) {
+    const c = {
+      count: sessions.length, xp: 0, wins: 0, wrote: false, retry: false, hat: false,
+      skills: new Map(),
+    };
+    const kinds = new Set();
+    const keepKinds = new Set();
+    const missed = new Set();
+    const skill = (t, n) => c.skills.set(t, (c.skills.get(t) || 0) + n);
+
+    // ふるい じゅんに みる
+    [...sessions].reverse().forEach((s) => {
+      c.xp += sessionXp(s);
+      kinds.add(s.kind);
+      s.keeps.forEach((x) => { keepKinds.add(x.t); skill(x.t, 1); });
+      [...s.keeps, ...s.problems, ...s.tries].forEach((x) => { if (x.i === 'pencil') c.wrote = true; });
+      s.tries.forEach((t) => {
+        if (t.result === 'goal') {
+          c.wins += 1;
+          skill(t.t, 2);
+          if (missed.has(t.t)) c.retry = true;
+        } else if (t.result) {
+          missed.add(t.t);
+        }
+      });
+      if (s.tries.length >= 3 && s.tries.every((t) => t.result === 'goal')) c.hat = true;
+    });
+    c.kinds = kinds.size;
+    c.keepKinds = keepKinds.size;
+    c.badges = BADGES.filter((b) => b.test(c)).map((b) => b.id);
+    return c;
+  }
+
+  /** レベル n に なるのに ひつような パワー: 30, 90, 180, 300 … */
+  const levelStart = (n) => 15 * n * (n - 1);
+
+  function levelInfo(xp) {
+    let lv = 1;
+    while (levelStart(lv + 1) <= xp) lv += 1;
+    const from = levelStart(lv);
+    const span = levelStart(lv + 1) - from;
+    return {
+      lv,
+      rank: RANKS[Math.min(lv, RANKS.length) - 1],
+      pct: Math.round(((xp - from) / span) * 100),
+      rest: from + span - xp,
+    };
+  }
+
+  const stars = (pts) => SKILL_STEPS.filter((n) => pts >= n).length;
+
+  // ---------- イラスト ----------
+
+  const INK = '#1f2a44';
+
+  /** まんなかに 五角形、まわりに 5つの 五角形が のぞく サッカーボール */
+  const BALL = (() => {
+    const at = (cx, cy, r, deg) => {
+      const a = ((deg - 90) * Math.PI) / 180;
+      return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+    };
+    const str = (pts) => pts.map((p) => p.map((n) => n.toFixed(1)).join(',')).join(' ');
+    const R = 10.5;
+    const five = [0, 1, 2, 3, 4];
+    const center = five.map((k) => at(32, 32, R, k * 72));
+    const outer = five.map((k) => {
+      const [cx, cy] = at(32, 32, 28.5, k * 72);
+      return five.map((j) => at(cx, cy, R, k * 72 + 180 + j * 72));
+    });
+    const line = (a, b) => `M${a[0].toFixed(1)} ${a[1].toFixed(1)}L${b[0].toFixed(1)} ${b[1].toFixed(1)}`;
+    const seams = five.map((k) => line(center[k], outer[k][0]) + line(outer[k][4], outer[(k + 1) % 5][1])).join('');
+    return `
+      <svg viewBox="0 0 64 64" aria-hidden="true">
+        <defs><clipPath id="ballclip"><circle cx="32" cy="32" r="28"/></clipPath></defs>
+        <g clip-path="url(#ballclip)">
+          <circle cx="32" cy="32" r="28" fill="#cfd8e8"/>
+          <circle cx="28" cy="27" r="29" fill="#fff"/>
+          <path d="${seams}" stroke="${INK}" stroke-width="2.6" stroke-linecap="round"/>
+          <g fill="${INK}" stroke="${INK}" stroke-width="2" stroke-linejoin="round">
+            <polygon points="${str(center)}"/>
+            ${outer.map((p) => `<polygon points="${str(p)}"/>`).join('')}
+          </g>
+        </g>
+        <circle cx="32" cy="32" r="28.5" fill="none" stroke="${INK}" stroke-width="4"/>
+      </svg>`;
+  })();
+
+  // アイコン: 48×48、ふとい ふちどり。なかみだけ かく。
+  const MINI_BALL = (x, y, r) => {
+    const p = (k, d) => {
+      const a = ((k * 72 - 90) * Math.PI) / 180;
+      return `${(x + d * Math.cos(a)).toFixed(1)} ${(y + d * Math.sin(a)).toFixed(1)}`;
+    };
+    const five = [0, 1, 2, 3, 4];
+    return `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff"/>`
+      + `<path d="${five.map((k) => `M${p(k, r * 0.4)}L${p(k, r)}`).join('')}" stroke-width="1.6"/>`
+      + `<path d="M${five.map((k) => p(k, r * 0.42)).join('L')}z" fill="${INK}" stroke-width="1"/>`;
+  };
+  const ICONS = {
+    shoot: `<path d="M5 41V11h38v30" fill="#dff3ff"/><path d="M15 12v29M25 12v29M35 12v29M6 21h36M6 31h36" stroke-width="1.2" opacity=".4"/>${MINI_BALL(28, 29, 8)}`,
+    pass: `${MINI_BALL(12, 34, 8)}<path d="M23 25q8-11 18-10" stroke="#f2671d" stroke-width="4" stroke-dasharray=".1 7"/><path d="M36 8l7 7-9 4" stroke="#f2671d"/>`,
+    dribble: `<path d="M9 7q16 7 0 14t0 13" stroke="#3b7cf0" stroke-width="4" stroke-dasharray=".1 7"/><path d="M27 21l5-11 5 11z" fill="#ff8a3d"/><path d="M31 41l5-11 5 11z" fill="#ff8a3d"/>${MINI_BALL(13, 40, 6)}`,
+    trap: `<path d="M8 13h12v14l15 4q6 1.5 6 7v3H8z" fill="#ff8a3d"/><path d="M8 35h33" stroke-width="2"/>${MINI_BALL(33, 14, 8)}`,
+    defend: `<path d="M24 5l16 5v12c0 10-6 17-16 22C14 39 8 32 8 22V10z" fill="#4d8dff"/><path d="M17 23l5 5 9-10" stroke="#fff" stroke-width="4"/>`,
+    power: `<g transform="rotate(-35 24 24)"><path d="M14 24h20" stroke-width="5"/><rect x="6" y="13" width="9" height="22" rx="3" fill="#ff6b9a"/><rect x="33" y="13" width="9" height="22" rx="3" fill="#ff6b9a"/><path d="M2.5 19v10M45.5 19v10"/></g>`,
+    run: `<path d="M10 33l5-15 7 3 6 7 11 3q5 1.5 5 6v4H10z" fill="#3fbf6b"/><path d="M10 37h34" stroke-width="2"/><path d="M20 24l4-2M24 28l4-2" stroke="#fff" stroke-width="2.5"/><path d="M3 21h6M2 28h4"/>`,
+    look: `<path d="M4 26q20-20 40 0q-20 20-40 0z" fill="#fff"/><circle cx="24" cy="26" r="8" fill="#4d8dff"/><circle cx="24" cy="26" r="3" fill="${INK}" stroke="none"/><path d="M24 5v5M11 9l2 4M37 9l-2 4"/>`,
+    voice: `<path d="M12 30l2 11h6l-2-11" fill="#ff8a3d"/><path d="M14 18l21-9v30l-21-9z" fill="#ffd43b"/><rect x="6" y="18" width="8" height="12" rx="2" fill="#ff8a3d"/><path d="M40 17q5 7 0 14"/>`,
+    team: `<circle cx="32" cy="15" r="7" fill="#ffd9b3"/><path d="M21 42v-7a11 11 0 0 1 22 0v7z" fill="#ff8a3d"/><circle cx="16" cy="17" r="7" fill="#ffd9b3"/><path d="M5 42v-5a11 11 0 0 1 22 0v5z" fill="#4d8dff"/>`,
+    fire: `<path d="M25 4c2 8 12 12 12 24a13 13 0 0 1-26 0c0-6 3-9 5-13 1 4 3 5 4 5 1-5 2-10 5-16z" fill="#ff7a2f"/><path d="M24 27c3 3 5 5 5 9a5 5 0 0 1-10 0c0-4 3-6 5-9z" fill="#ffd43b"/>`,
+    fun: `<circle cx="24" cy="24" r="19" fill="#ffd43b"/><path d="M15 20q2.5-4 5 0M28 20q2.5-4 5 0"/><path d="M14 27q10 12 20 0z" fill="#fff"/>`,
+    pencil: `<path d="M9 39l3-11L31 9l8 8-19 19z" fill="#ffd43b"/><path d="M9 39l11-3-8-8z" fill="#ffd9b3"/><path d="M27 13l8 8"/>`,
+    star: `<path d="M24 4l6 13 14 2-10 10 2 14-12-7-12 7 2-14L4 19l14-2z" fill="#ffd43b"/>`,
+    bolt: `<path d="M27 3L9 27h11l-3 18 20-26H25z" fill="#ffd43b"/>`,
+    sprout: `<path d="M24 43V24"/><path d="M24 27C24 17 17 12 7 12c0 10 6 15 17 15z" fill="#3fbf6b"/><path d="M24 22c0-8 6-13 17-13 0 9-6 14-17 13z" fill="#8fe0a4"/>`,
+    note: `<rect x="10" y="6" width="28" height="36" rx="3" fill="#4d8dff"/><path d="M17 6v36"/><path d="M23 16h10M23 23h10" stroke="#fff"/>`,
+    whistle: `<path d="M24 17h19v9H31" fill="#ffd43b"/><circle cx="19" cy="29" r="12" fill="#ffd43b"/><circle cx="19" cy="29" r="4" fill="#fff"/><path d="M12 7l3 5M22 5v5"/>`,
+    cone: `<path d="M24 5l11 31H13z" fill="#ff8a3d"/><path d="M18.500 21h11" stroke="#fff" stroke-width="4"/><path d="M6 36h36v6H6z" fill="#ff8a3d"/>`,
+    hat: `<path d="M14 36V11h20v25z" fill="#5b4bd6"/><path d="M16 29h16" stroke="#ffd43b" stroke-width="5" stroke-linecap="butt"/><path d="M5 37h38" stroke-width="5"/>`,
+    rainbow: `<path d="M5 38a19 19 0 0 1 38 0" stroke="#ff5a5a" stroke-width="5"/><path d="M11 38a13 13 0 0 1 26 0" stroke="#ffd43b" stroke-width="5"/><path d="M17 38a7 7 0 0 1 14 0" stroke="#4d8dff" stroke-width="5"/>`,
+    trophy: `<path d="M14 11H7c0 8 4 10 8 10M34 11h7c0 8-4 10-8 10"/><path d="M14 7h20v11a10 10 0 0 1-20 0z" fill="#ffd43b"/><path d="M24 28v8"/><path d="M15 36h18v5H15z" fill="#ff8a3d"/>`,
+  };
+
+  function icon(id) {
+    return `<svg class="ic" viewBox="0 0 48 48" aria-hidden="true"><g fill="none" stroke="${INK}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">${ICONS[id] || ICONS.star}</g></svg>`;
+  }
+
+  function kid({ jersey = JERSEYS[0].c, pose = 'stand', hand = '#ffd9b3', captain = false } = {}) {
+    const [l, r] = { stand: [-62, 62], keeper: [18, -18], cheer: [58, -58] }[pose];
+    return `
+      <svg class="kid" viewBox="0 0 80 92" aria-hidden="true">
+        <g stroke="${INK}" stroke-width="3" stroke-linejoin="round">
+          <g transform="rotate(${l} 27 46)"><rect x="4" y="41" width="25" height="10" rx="5" fill="${jersey}"/>${captain ? '<rect x="15" y="41" width="6" height="10" fill="#fff"/>' : ''}<circle cx="6" cy="46" r="6.5" fill="${hand}"/></g>
+          <g transform="rotate(${r} 53 46)"><rect x="51" y="41" width="25" height="10" rx="5" fill="${jersey}"/><circle cx="74" cy="46" r="6.5" fill="${hand}"/></g>
+          <rect x="30" y="70" width="8" height="14" fill="#ffd9b3"/><rect x="42" y="70" width="8" height="14" fill="#ffd9b3"/>
+          <rect x="26" y="82" width="13" height="7" rx="3" fill="${INK}"/><rect x="41" y="82" width="13" height="7" rx="3" fill="${INK}"/>
+          <rect x="25" y="60" width="30" height="14" rx="4" fill="#fff"/>
+          <rect x="24" y="38" width="32" height="28" rx="9" fill="${jersey}"/>
+          <circle cx="40" cy="23" r="17" fill="#ffd9b3"/>
+          <path d="M23 21a17 17 0 0 1 34 0c-5-6-11-7-17-7s-12 1-17 7z" fill="#6b4423"/>
+        </g>
+        <circle cx="30" cy="31" r="3" fill="#ff9d9d" opacity=".7"/><circle cx="50" cy="31" r="3" fill="#ff9d9d" opacity=".7"/>
+        <circle cx="34" cy="26" r="2.3" fill="${INK}"/><circle cx="46" cy="26" r="2.3" fill="${INK}"/>
+        <path d="M35 32q5 4.5 10 0" fill="none" stroke="${INK}" stroke-width="2.5" stroke-linecap="round"/>
+      </svg>`;
+  }
+
+  const HERO_ART = `
+    <svg class="bgart" viewBox="0 0 360 168" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <rect width="360" height="168" fill="#8fd3ff"/>
+      <circle cx="318" cy="34" r="20" fill="#ffd43b" stroke="${INK}" stroke-width="3"/>
+      <g fill="#fff" stroke="${INK}" stroke-width="3">
+        <path d="M196 44a10 10 0 0 1 19-4 12 12 0 0 1 22 4 8 8 0 0 1 0 16h-41a8 8 0 0 1 0-16z"/>
+        <path d="M30 96a7 7 0 0 1 13-3 9 9 0 0 1 16 3 6 6 0 0 1 0 12H30a6 6 0 0 1 0-12z"/>
+      </g>
+      <path d="M0 132c40-26 80-26 120-6s90 14 130-6 80-10 110 6v42H0z" fill="#7ad68f" stroke="${INK}" stroke-width="3"/>
+      <rect y="138" width="360" height="30" fill="#3fbf6b"/>
+      <path d="M0 138h360" stroke="${INK}" stroke-width="3"/>
+      <g fill="#2fa457"><rect x="40" y="140" width="50" height="28"/><rect x="140" y="140" width="50" height="28"/><rect x="240" y="140" width="50" height="28"/></g>
+      <g fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round"><path d="M20 158v-42h66v42"/></g>
+      <path d="M26 122h54M26 132h54M26 142h54M26 152h54M36 116v42M48 116v42M60 116v42M72 116v42" stroke="#fff" stroke-width="1.2" opacity=".8"/>
+    </svg>`;
+
+  // ---------- storage ----------
+
+  const app = document.getElementById('app');
+  const toastEl = document.getElementById('toast');
+
+  /** むかしの かたち({e: えもじ, t})を いまの かたち({i: アイコン, t})に そろえる */
+  function normalize(x) {
+    if (x.i) return x;
+    const theme = THEMES.find((th) => th.t === x.t);
+    const { e, ...rest } = x;
+    return { ...rest, i: theme ? theme.i : (e === '✏️' ? 'pencil' : 'star') };
+  }
+
+  function load() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORE_KEY));
+      if (raw && Array.isArray(raw.sessions)) {
+        raw.sessions.forEach((s) => {
+          ['keeps', 'problems', 'tries'].forEach((f) => { s[f] = (s[f] || []).map(normalize); });
+        });
+        return raw;
+      }
+    } catch { /* こわれていたら からっぽで はじめる */ }
+    return { sessions: [] };
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(data));
+    } catch {
+      toast('ほぞん できなかったよ');
+    }
+  }
+
+  // sessions は あたらしい じゅん
+  let data = load();
+  let view = 'home';
+  let draft = null;
+  let gained = null; // かんりょう がめんで みせる せいちょう
+  let busy = false;
+
+  // ---------- helpers ----------
+
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => (
+    { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+  ));
+  const same = (a, b) => a.t === b.t;
+  const has = (list, item) => list.some((x) => same(x, item));
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function fmtDate(iso) {
+    const d = new Date(iso);
+    return `${d.getMonth() + 1}/${d.getDate()}(${'日月火水木金土'[d.getDay()]})`;
+  }
+
+  /** まえのふりかえりで きめて、まだ こたえていない チャレンジ */
+  function pendingTries() {
+    const last = data.sessions[0];
+    return last ? last.tries.filter((t) => !t.result) : [];
+  }
+
+  /** これまでに じぶんで かいた カード(あたらしい じゅん) */
+  function customItems() {
+    const out = [];
+    data.sessions.forEach((s) => [...s.tries, ...s.keeps, ...s.problems].forEach((x) => {
+      if (x.i === 'pencil' && !has(out, x) && !has(THEMES, x)) out.push({ i: 'pencil', t: x.t });
+    }));
+    return out.slice(0, MAX_CUSTOM);
+  }
+
+  function playerKit() {
+    const { lv } = levelInfo(growth(data.sessions).xp);
+    const j = JERSEYS.find((x) => x.c === data.jersey && x.lv <= lv) || JERSEYS[0];
+    return { jersey: j.c, captain: lv >= CAPTAIN_LV };
+  }
+
+  let toastTimer;
+  function toast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2200);
+  }
+
+  const itemList = (list, empty = 'なし') => (list.length
+    ? `<ul class="items">${list.map((x) => `<li>${icon(x.i)}${esc(x.t)}</li>`).join('')}</ul>`
+    : `<p class="empty">${empty}</p>`);
+
+  const ballList = (list) => `<ul class="balls">${list.map((x) => `<li>${BALL}${esc(x.t)}</li>`).join('')}</ul>`;
+
+  function medal(b, { locked = false, fresh = false } = {}) {
+    return `<button class="medal ${locked ? 'locked' : ''} ${fresh ? 'new' : ''}" data-act="badge" data-id="${b.id}">
+      <i>${locked ? '?' : icon(b.i)}</i>${esc(b.name)}</button>`;
+  }
+
+  // ---------- flow ----------
+
+  function flow() {
+    return ['kind', ...(draft.pending.length ? ['review'] : []), 'keep', 'problem', 'try'];
+  }
+
+  function start() {
+    draft = {
+      kind: 'match',
+      keeps: [],
+      problems: [],
+      tries: [],
+      pending: pendingTries().map((t) => ({ ...t })),
+      customs: customItems(),
+      reviewIdx: 0,
+      results: {},
+      popped: null,
+    };
+    go('kind');
+  }
+
+  /** この ふりかえりで いま たまっている パワー */
+  function draftXp() {
+    return sessionXp({ keeps: draft.keeps, problems: draft.problems, tries: draft.tries })
+      + Object.values(draft.results).reduce((n, r) => n + RESULT_XP[r], 0);
+  }
+
+  function go(next) {
+    view = next;
+    render();
+    window.scrollTo(0, 0);
+  }
+
+  function next() {
+    const steps = flow();
+    const i = steps.indexOf(view);
+    if (i === steps.length - 1) finish();
+    else go(steps[i + 1]);
+  }
+
+  function back() {
+    const steps = flow();
+    const i = steps.indexOf(view);
+    if (i <= 0) return go('home');
+    if (steps[i - 1] === 'review') {
+      // シュートを やりなおせるように さいしょから
+      draft.pending.forEach((t) => {
+        const k = draft.tries.findIndex((x) => same(x, t));
+        if (draft.results[t.id] && draft.results[t.id] !== 'goal' && k >= 0) draft.tries.splice(k, 1);
+      });
+      draft.results = {};
+      draft.reviewIdx = 0;
+    }
+    go(steps[i - 1]);
+  }
+
+  function finish() {
+    const before = growth(data.sessions);
+    const prev = data.sessions[0];
+    if (prev) {
+      prev.tries.forEach((t) => {
+        if (draft.results[t.id]) t.result = draft.results[t.id];
+      });
+    }
+    const id = Date.now().toString(36);
+    data.sessions.unshift({
+      id,
+      date: new Date().toISOString(),
+      kind: draft.kind,
+      keeps: draft.keeps,
+      problems: draft.problems,
+      tries: draft.tries.map((x, i) => ({ id: `${id}-${i}`, i: x.i, t: x.t, result: null })),
+    });
+    save();
+
+    const after = growth(data.sessions);
+    const from = levelInfo(before.xp);
+    const to = levelInfo(after.xp);
+    gained = {
+      xp: after.xp - before.xp,
+      from,
+      to,
+      badges: BADGES.filter((b) => after.badges.includes(b.id) && !before.badges.includes(b.id)),
+      jerseys: JERSEYS.filter((j) => j.lv > from.lv && j.lv <= to.lv),
+      captain: from.lv < CAPTAIN_LV && to.lv >= CAPTAIN_LV,
+    };
+    go('done');
+    playGain();
+  }
+
+  // ---------- render ----------
+
+  function render() {
+    const screens = { home, kind, review, keep: pick, problem: pick, try: pick, done };
+    app.innerHTML = screens[view]();
+  }
+
+  function topbar() {
+    const steps = flow();
+    const i = steps.indexOf(view);
+    return `
+      <div class="topbar">
+        <div class="dots">${steps.map((_, n) => `<i class="${n <= i ? 'on' : ''}"></i>`).join('')}</div>
+        <span class="power" aria-label="たまった パワー">${icon('bolt')}${draftXp()}</span>
+        <button class="close" data-act="quit" aria-label="やめる">✕</button>
+      </div>`;
+  }
+
+  function home() {
+    const g = growth(data.sessions);
+    const lv = levelInfo(g.xp);
+    const kit = playerKit();
+    const pending = pendingTries();
+
+    const kits = JERSEYS.map((j) => {
+      const locked = j.lv > lv.lv;
+      return `<button class="swatch ${locked ? 'locked' : ''} ${j.c === kit.jersey ? 'on' : ''}"
+        data-act="jersey" data-c="${j.c}" style="--c: ${j.c}" aria-label="${j.name}の ユニフォーム">${locked ? `<small>Lv${j.lv}</small>` : ''}</button>`;
+    }).join('');
+
+    const skills = THEMES.map((x) => {
+      const n = stars(g.skills.get(x.t) || 0);
+      return `<div class="skill ${n ? '' : 'zero'}">
+        <div class="ico">${icon(x.i)}</div>${esc(x.t)}
+        <div class="stars"><b>${'★'.repeat(n)}</b>${'★'.repeat(5 - n)}</div></div>`;
+    }).join('');
+
+    const badges = BADGES.map((b) => medal(b, { locked: !g.badges.includes(b.id) })).join('');
+
+    const history = data.sessions.map((s) => {
+      const [ki, kt] = KINDS[s.kind] || KINDS.match;
+      return `
+      <details>
+        <summary>${fmtDate(s.date)} ${icon(ki)}${kt}
+          <small>K${s.keeps.length} P${s.problems.length} T${s.tries.length}</small></summary>
+        <h3 class="k">よかったこと</h3>${itemList(s.keeps)}
+        <h3 class="p">くやしかったこと</h3>${itemList(s.problems)}
+        <h3 class="t">チャレンジ</h3>
+        ${s.tries.length
+          ? `<ul class="items">${s.tries.map((t) => `<li class="${t.result === 'goal' ? 'win' : ''}">${icon(t.i)}${esc(t.t)}<small>${RESULT_LABEL[t.result] || 'チャレンジちゅう'}</small></li>`).join('')}</ul>`
+          : '<p class="empty">なし</p>'}
+        <button class="link" data-act="delete" data-id="${esc(s.id)}">この きろくを けす</button>
+      </details>`;
+    }).join('');
+
+    return `
+      <header class="hero">
+        ${HERO_ART}
+        <div class="title"><h1>サカふり</h1><p>サッカー ふりかえりノート</p></div>
+        <div class="heroball">${BALL}</div>
+        ${kid({ pose: 'cheer', ...kit })}
+      </header>
+
+      <section class="card player">
+        <div class="lvbadge"><small>レベル</small><b>${lv.lv}</b></div>
+        <div class="rank">${lv.rank}</div>
+        <div class="bar"><i style="width: ${lv.pct}%"></i></div>
+        <div class="rest">つぎの レベルまで あと ${icon('bolt')}${lv.rest}</div>
+        <div class="kit"><span>ユニフォーム</span>${kits}</div>
+      </section>
+
+      ${pending.length ? `
+        <section class="card next">
+          <h2>いま チャレンジちゅう!</h2>
+          ${ballList(pending)}
+        </section>` : ''}
+
+      <button class="btn big primary" data-act="start">ふりかえり スタート!</button>
+
+      <section class="stats">
+        <div><b>${g.wins}</b><span>${icon('star')}できた チャレンジ</span></div>
+        <div><b>${g.count}</b><span>${icon('note')}ふりかえり</span></div>
+      </section>
+
+      <h2 class="section-title">わざの せいちょう <small>よかったこと・できたチャレンジで ★が ふえる</small></h2>
+      <section class="skills">${skills}</section>
+
+      <h2 class="section-title">バッジ <small>${g.badges.length} / ${BADGES.length}</small></h2>
+      <section class="badges">${badges}</section>
+
+      <h2 class="section-title">これまでの きろく</h2>
+      <section class="history">
+        ${history || '<p class="empty">まだ ないよ。しあいや れんしゅうの あとに やってみよう!</p>'}
+      </section>`;
+  }
+
+  function kind() {
+    return `
+      <div class="step">
+        ${topbar()}
+        <h2>きょうは どっち?</h2>
+        <div class="kinds">
+          ${Object.entries(KINDS).map(([k, [i, label]]) => `
+            <button class="btn ${k}" data-act="kind" data-kind="${k}">${icon(i)}${label}</button>`).join('')}
+        </div>
+        <footer class="nav"><button class="btn" data-act="back">もどる</button></footer>
+      </div>`;
+  }
+
+  function review() {
+    const t = draft.pending[draft.reviewIdx];
+    return `
+      <div class="step try">
+        ${topbar()}
+        <h2>まえの チャレンジ、できた?</h2>
+        <p class="lead">${draft.reviewIdx + 1} / ${draft.pending.length} ・ えの なかを タップ!</p>
+        <div class="trycard">${icon(t.i)}${esc(t.t)}</div>
+        <div class="scene" id="scene">
+          <div class="stand"></div>
+          <div class="box"></div>
+          <button class="goal" id="goal" data-act="answer" data-r="goal"><span class="tag">できた!</span></button>
+          <div class="keeper" id="keeper">${kid({ jersey: '#ffb02e', pose: 'keeper', hand: '#fff' })}</div>
+          <div class="ball" id="ball">${BALL}</div>
+          <button class="spot left" data-act="answer" data-r="close">もうすこし</button>
+          <button class="spot right" data-act="answer" data-r="yet">できなかった</button>
+          <div class="shout" id="shout"></div>
+        </div>
+      </div>`;
+  }
+
+  function chip(x, selected) {
+    const pop = draft.popped && same(draft.popped, x) ? 'pop' : '';
+    return `<button class="chip ${selected ? 'on' : ''} ${pop}" data-act="toggle"
+      data-i="${esc(x.i)}" data-t="${esc(x.t)}" aria-pressed="${selected}"><span class="ico">${icon(x.i)}</span>${esc(x.t)}</button>`;
+  }
+
+  function pick() {
+    const def = PICK_STEPS[view];
+    const selected = draft[def.field];
+    const chips = (list) => `<div class="chips">${list.map((x) => chip(x, has(selected, x))).join('')}</div>`;
+
+    // テーマ + まえに じぶんで かいたもの + いま かいたもの
+    const all = [...THEMES];
+    [...draft.customs, ...draft.keeps, ...draft.problems, ...draft.tries].forEach((x) => {
+      if (!has(all, x)) all.push({ i: x.i, t: x.t });
+    });
+
+    let body;
+    if (view === 'try' && draft.problems.length) {
+      // くやしかったことを そのまま つぎのチャレンジに しやすく
+      body = `
+        <p class="group">さっきの「くやしかった」から</p>${chips(draft.problems)}
+        <p class="group">ほかにも</p>${chips(all.filter((x) => !has(draft.problems, x)))}`;
+    } else {
+      body = chips(all);
+    }
+
+    const last = view === 'try';
+    const label = last ? 'これで きまり!' : (selected.length ? 'つぎへ ▶' : 'なしで つぎへ ▶');
+    return `
+      <div class="step ${view}">
+        ${topbar()}
+        <h2><span class="kpt">${def.badge}</span>${def.title}</h2>
+        <p class="lead">${def.lead}</p>
+        ${body}
+        <form class="add" data-form="add">
+          <input name="t" maxlength="30" autocomplete="off" enterkeyhint="done"
+            placeholder="じぶんで かく(ひとこと)" aria-label="じぶんで かく">
+          <button class="btn" aria-label="ついか">＋</button>
+        </form>
+        <footer class="nav">
+          <button class="btn" data-act="back">もどる</button>
+          <button class="btn primary" data-act="next">${label}</button>
+        </footer>
+      </div>`;
+  }
+
+  function done() {
+    const s = data.sessions[0];
+    const up = gained.to.lv > gained.from.lv;
+    const rewards = [
+      ...gained.jerseys.map((j) => `<li><i class="swatch" style="--c: ${j.c}"></i>${j.name}の ユニフォーム</li>`),
+      ...(gained.captain ? ['<li><i class="swatch" style="--c: #fff"></i>キャプテンマーク</li>'] : []),
+    ];
+    return `
+      <div class="step done">
+        ${kid({ pose: 'cheer', ...playerKit() })}
+        <h2>ふりかえり かんりょう!</h2>
+
+        <section class="card gainbox">
+          <div class="label">こんかいの せいちょうパワー</div>
+          <div class="num">${icon('bolt')}+<span id="gainNum">0</span></div>
+          <div class="rank">レベル ${gained.to.lv} ${gained.to.rank}</div>
+          <div class="bar"><i id="gainBar" style="width: ${up ? 0 : gained.from.pct}%"></i></div>
+          ${up ? '<div class="levelup">レベルアップ!</div>' : `<div class="label">つぎの レベルまで あと ${gained.to.rest}</div>`}
+          ${rewards.length ? `<ul class="rewards">${rewards.join('')}</ul><div class="label">ホームで きがえられるよ</div>` : ''}
+        </section>
+
+        ${gained.badges.length ? `
+          <section class="card">
+            <h2>あたらしい バッジ!</h2>
+            <div class="badges">${gained.badges.map((b) => medal(b, { fresh: true })).join('')}</div>
+          </section>` : ''}
+
+        <section class="card next">
+          <h2>つぎの チャレンジ</h2>
+          ${s.tries.length
+            ? `${ballList(s.tries)}<p class="empty">できたら つぎの ふりかえりで シュートしよう!</p>`
+            : '<p class="empty">こんかいは なし</p>'}
+        </section>
+        <section class="card k"><h2>よかったこと</h2>${itemList(s.keeps)}</section>
+        <section class="card p"><h2>くやしかったこと</h2>${itemList(s.problems)}</section>
+        <button class="btn big primary" data-act="home">ホームへ</button>
+      </div>`;
+  }
+
+  /** かんりょう がめん: パワーの カウントアップと バーの のび */
+  function playGain() {
+    const num = document.getElementById('gainNum');
+    const bar = document.getElementById('gainBar');
+    const up = gained.to.lv > gained.from.lv;
+    if (reducedMotion()) {
+      num.textContent = gained.xp;
+      bar.style.width = `${gained.to.pct}%`;
+      return;
+    }
+    confetti(up ? 140 : 60);
+    const t0 = performance.now();
+    const dur = 900;
+    (function tick(now) {
+      const k = clamp((now - t0) / dur, 0, 1);
+      if (!num.isConnected) return;
+      num.textContent = Math.round(gained.xp * (1 - (1 - k) ** 3));
+      if (k < 1) requestAnimationFrame(tick);
+    })(t0);
+    setTimeout(() => { if (bar.isConnected) bar.style.width = `${gained.to.pct}%`; }, 250);
+    if (up) navigator.vibrate?.([60, 60, 60, 60, 160]);
+  }
+
+  // ---------- pick actions ----------
+
+  function toggle(item) {
+    const def = PICK_STEPS[view];
+    const list = draft[def.field];
+    const i = list.findIndex((x) => same(x, item));
+    if (i >= 0) {
+      list.splice(i, 1);
+      draft.popped = null;
+    } else if (view === 'try' && list.length >= MAX_TRIES) {
+      return toast(`${MAX_TRIES}こまで だよ`);
+    } else {
+      list.push(item);
+      draft.popped = item;
+    }
+    render();
+    draft.popped = null;
+  }
+
+  function addCustom(text) {
+    const t = text.trim();
+    if (!t) return;
+    // おなじ なまえの カードが あれば それを えらぶ
+    const known = [...THEMES, ...draft.customs].find((x) => x.t === t);
+    const item = known || { i: 'pencil', t };
+    if (has(draft[PICK_STEPS[view].field], item)) return render();
+    toggle(item);
+  }
+
+  // ---------- shoot ----------
+
+  async function answer(result, aim) {
+    if (busy) return;
+    busy = true;
+    document.getElementById('scene').classList.add('answered');
+
+    const t = draft.pending[draft.reviewIdx];
+    const item = { i: t.i, t: t.t };
+    const carry = result !== 'goal' && !has(draft.tries, item) && draft.tries.length < MAX_TRIES;
+    await shoot(result, aim, carry);
+
+    draft.results[t.id] = result;
+    if (carry) draft.tries.push(item); // できなかったものは つぎも チャレンジ
+    busy = false;
+
+    // そのまま つぎへ
+    draft.reviewIdx += 1;
+    if (draft.reviewIdx >= draft.pending.length) next();
+    else render();
+  }
+
+  async function shoot(result, aim, carry) {
+    const goal = document.getElementById('goal');
+    const ball = document.getElementById('ball');
+    const keeper = document.getElementById('keeper');
+    const shout = document.getElementById('shout');
+    const g = goal.getBoundingClientRect();
+    const b = ball.getBoundingClientRect();
+    const bx = b.left + b.width / 2;
+    const by = b.top + b.height / 2;
+    const side = aim ? (aim.x < g.left + g.width / 2 ? -1 : 1) : (Math.random() < 0.5 ? -1 : 1);
+    const fast = reducedMotion() ? 0.01 : 1;
+    const fly = (frames, duration, easing = 'cubic-bezier(.2,.7,.3,1)') => ball.animate(
+      frames, { duration: duration * fast, easing, fill: 'forwards' },
+    ).finished;
+    const tf = (x, y, s, r) => ({ transform: `translate(${x}px, ${y}px) scale(${s}) rotate(${r}deg)` });
+    const say = (text, cls) => {
+      shout.innerHTML = `<b>${text}</b><span class="gain">${icon('bolt')}+${RESULT_XP[result]}${carry ? ' つぎも チャレンジ!' : ''}</span>`;
+      shout.classList.add('show');
+      if (cls) shout.classList.add(cls);
+    };
+    const HOLD = 1500; // けっかを みせておく じかん
+
+    // いまの ゆれている いちで とめる
+    const kx = new DOMMatrixReadOnly(getComputedStyle(keeper).transform).m41;
+    keeper.classList.add('stop');
+    keeper.style.transform = `translateX(${kx}px)`;
+
+    if (result === 'goal') {
+      const tx = aim
+        ? clamp(aim.x, g.left + g.width * 0.12, g.right - g.width * 0.12)
+        : g.left + g.width * (side < 0 ? 0.2 : 0.8);
+      const ty = aim
+        ? clamp(aim.y, g.top + g.height * 0.25, g.bottom - g.height * 0.22)
+        : g.top + g.height * 0.45;
+      // キーパーは はんたいに とぶ
+      keeper.animate(
+        [{ transform: `translateX(${kx}px)` }, { transform: `translate(${-side * 78}px, 14px) rotate(${-side * 62}deg)` }],
+        { duration: 450 * fast, easing: 'ease-out', fill: 'forwards' },
+      );
+      await fly([tf(0, 0, 1, 0), tf(tx - bx, ty - by, 0.46, 720)], 520);
+      goal.classList.add('shake');
+      say('ゴール!!', 'win');
+      navigator.vibrate?.([40, 40, 120]);
+      confetti(110);
+      // ネットに あたって すこし おちる
+      fly([tf(tx - bx, ty - by, 0.46, 720), tf(tx - bx, g.bottom - by - 14, 0.46, 760)], 500, 'cubic-bezier(.5,0,.8,.6)');
+    } else if (result === 'close') {
+      const dx = (side < 0 ? g.left + 4 : g.right - 4) - bx;
+      const dy = g.top + g.height * 0.35 - by;
+      await fly([tf(0, 0, 1, 0), tf(dx, dy, 0.48, 600)], 480);
+      goal.classList.add('clang');
+      navigator.vibrate?.(60);
+      await fly([tf(dx, dy, 0.48, 600), tf(dx - side * 30, dy + 104, 0.64, 420)], 420, 'ease-out');
+      say('おしい!');
+    } else {
+      await fly([tf(0, 0, 1, 0), tf(side * 36, -70, 0.9, 220)], 700, 'ease-out');
+      say('つぎこそ!');
+    }
+    await wait(HOLD);
+  }
+
+  // ---------- confetti ----------
+
+  function confetti(count) {
+    if (reducedMotion()) return;
+    document.getElementById('confetti')?.remove();
+    const cv = document.createElement('canvas');
+    cv.id = 'confetti';
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    cv.width = w * dpr;
+    cv.height = h * dpr;
+    document.body.appendChild(cv);
+    const ctx = cv.getContext('2d');
+    ctx.scale(dpr, dpr);
+    const colors = ['#ffd43b', '#f2671d', '#3b7cf0', '#3fbf6b', '#ff6b9a', '#ffffff'];
+    const parts = Array.from({ length: count }, () => {
+      const a = -Math.PI / 2 + (Math.random() - 0.5) * 1.7;
+      const v = 7 + Math.random() * 10;
+      return {
+        x: w / 2, y: h * 0.42,
+        vx: Math.cos(a) * v, vy: Math.sin(a) * v,
+        r: 4 + Math.random() * 5, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 0.4,
+        c: colors[Math.floor(Math.random() * colors.length)],
+      };
+    });
+    const t0 = performance.now();
+    const life = 1900;
+    (function frame(now) {
+      const k = (now - t0) / life;
+      if (k >= 1 || !cv.isConnected) return cv.remove();
+      ctx.clearRect(0, 0, w, h);
+      ctx.globalAlpha = k > 0.7 ? (1 - k) / 0.3 : 1;
+      for (const p of parts) {
+        p.vy += 0.32;
+        p.vx *= 0.99;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.rot += p.vr;
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle = p.c;
+        ctx.fillRect(-p.r, -p.r / 2, p.r * 2, p.r);
+        ctx.restore();
+      }
+      requestAnimationFrame(frame);
+    })(t0);
+  }
+
+  // ---------- events ----------
+
+  const actions = {
+    start,
+    home: () => go('home'),
+    back,
+    next,
+    quit() {
+      if (confirm('ふりかえりを やめる? (ここまでの ないようは きえるよ)')) go('home');
+    },
+    kind(el) {
+      draft.kind = el.dataset.kind;
+      next();
+    },
+    toggle(el) {
+      toggle({ i: el.dataset.i, t: el.dataset.t });
+    },
+    answer(el, ev) {
+      // ゴールは タップした ところへ とぶ(キーボードの ときは おまかせ)
+      const aim = el.dataset.r === 'goal' && ev.detail > 0 ? { x: ev.clientX, y: ev.clientY } : undefined;
+      answer(el.dataset.r, aim);
+    },
+    badge(el) {
+      const b = BADGES.find((x) => x.id === el.dataset.id);
+      toast(`${b.name}:${b.how}`);
+    },
+    jersey(el) {
+      const j = JERSEYS.find((x) => x.c === el.dataset.c);
+      if (el.classList.contains('locked')) return toast(`レベル${j.lv}で きられるよ`);
+      data.jersey = j.c;
+      save();
+      render();
+    },
+    delete(el) {
+      if (!confirm('この きろくを けす?')) return;
+      data.sessions = data.sessions.filter((s) => s.id !== el.dataset.id);
+      save();
+      render();
+    },
+  };
+
+  app.addEventListener('click', (ev) => {
+    const el = ev.target.closest('[data-act]');
+    if (!el || busy) return;
+    actions[el.dataset.act]?.(el, ev);
+  });
+
+  app.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    if (ev.target.dataset.form === 'add') addCustom(ev.target.elements.t.value);
+  });
+
+  render();
+})();
